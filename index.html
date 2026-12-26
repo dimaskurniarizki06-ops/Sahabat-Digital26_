@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sahabat digital26_</title>
+<style>
+:root{--bg:#f2f6f5;--card:#fff;--ink:#102a2c;--a:#0b6e69;--y:#ffc53d}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--a);color:#fff;padding:20px 16px}h1{margin:0;font-size:1.8rem}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 16px;background:var(--card);position:sticky;top:0}
+main{max-width:720px;margin:auto;padding:16px}
+.c{background:var(--card);border-radius:10px;padding:14px;margin-bottom:12px}
+button{font:inherit;background:var(--a);color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+button.s{background:var(--y);color:var(--ink)}
+input,select,textarea{font:inherit;width:100%;padding:9px;margin:4px 0 10px;border:1px solid #9bb;border-radius:6px}
+img{width:100%;max-height:220px;object-fit:cover;border-radius:6px}
+.v{border:2px dashed var(--y);background:#fff8e3}
+</style></head><body>
+<header><h1>sahabat digital26_</h1>Belanja, kumpulkan poin, dapat voucher.</header>
+<nav id="nav"></nav><main id="m">Memuat…</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// GANTI dengan konfigurasi dari Firebase Console
+const firebaseConfig={apiKey:"AIzaSyDchwqO5MvWkUdgRaXVuLNIpygLelBBTPk",authDomain:"sahabat-digital26-c63f0.firebaseapp.com",projectId:"sahabat-digital26-c63f0",storageBucket:"sahabat-digital26-c63f0.firebasestorage.app",messagingSenderId:"1034631793975",appId:"1:1034631793975:web:d2f92cf6ce7ad268825eb2"};
+const WA="6285813686684", SETIAP=5, DISKON=10; // voucher 10% tiap 5 pesanan selesai
+const $=id=>document.getElementById(id), m=$("m");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const rp=n=>"Rp"+Number(n||0).toLocaleString("id-ID");
+if(!window.firebase){m.textContent="Gagal memuat toko. Periksa internet lalu muat ulang.";throw 0}
+if(firebaseConfig.apiKey==="ISI"){m.textContent="Toko belum tersambung. Isi firebaseConfig di file ini.";throw 0}
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(), db=firebase.firestore();
+let me=null,admin=false,prof={},produk=[],toko={ongkir:"Dalam kota=10000\nLuar kota=20000\nAmbil di toko=0",bayar:"Rekening diberikan admin lewat WA"},cart={},page="toko";
+try{cart=JSON.parse(localStorage.getItem("keranjang"))||{}}catch(e){}
+const simpan=()=>{try{localStorage.setItem("keranjang",JSON.stringify(cart))}catch(e){}};
+const habis=p=>p.stok!=null&&p.stok<1;
+const idp=uid=>"SD-"+uid.slice(0,8).toUpperCase();
+let baruMasuk=false,pakaiCache=false;
+const kecilkan=f=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);
+  i.onload=()=>{const k=Math.min(1,800/Math.max(i.width,i.height)),c=document.createElement("canvas");
+    c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);const g=c.getContext("2d");
+    g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);
+    URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.7))};
+  i.onerror=()=>{URL.revokeObjectURL(u);no(new Error("Foto tidak bisa dibaca. Pakai JPG atau PNG."))};i.src=u});
+function lihat(el){const f=el.files[0],p=$("pv");p.hidden=!f;if(f)p.src=URL.createObjectURL(f)}
+const fail=e=>alert("Gagal: "+e.message);
+const list=q=>q.get().then(s=>s.docs.map(d=>({id:d.id,...d.data()})));
+const zona=()=>toko.ongkir.split("\n").map(x=>x.split("=")).filter(x=>x[1]!=null);
+
+auth.onAuthStateChanged(async u=>{try{
+  me=u;admin=false;prof={};
+  if(u){admin=(await db.doc("admins/"+u.uid).get()).exists;prof=(await db.doc("users/"+u.uid).get()).data()||{}}
+  go(baruMasuk&&u?"akun":"toko");baruMasuk=false;
+}catch(e){fail(e)}});
+
+async function go(p){
+  const isi=p===page?[...m.querySelectorAll("input[id]:not([type=file]),select[id],textarea[id]")].map(e=>[e.id,e.value,e.checked]):[];
+  page=p;
+  $("nav").innerHTML=[["toko","Produk"],["keranjang","Keranjang ("+Object.values(cart).reduce((a,b)=>a+b,0)+")"],
+    ["akun",me?"Akun saya":"Masuk / Daftar"],...(admin?[["admin","Panel admin"]]:[])]
+    .map(([k,t])=>`<button class="${k===p?"s":""}" onclick="go('${k}')">${t}</button>`).join("");
+  try{await views[p]();isi.forEach(([id,v,c])=>{const e=$(id);if(e){e.value=v;e.checked=c}});if(p==="keranjang"&&$("total"))hitung();if(p==="toko")saring()}catch(e){fail(e)}
+}
+async function load(){
+  if(pakaiCache){pakaiCache=false;return}
+  produk=await list(db.collection("produk"));
+  const t=await db.doc("toko/setting").get();if(t.exists)toko=t.data();
+  for(const id in cart){const p=produk.find(x=>x.id===id);if(!p||habis(p))delete cart[id];else if(p.stok!=null)cart[id]=Math.min(cart[id],p.stok)}
+  simpan();
+}
+const pesanan=async all=>(await list(all?db.collection("pesanan"):db.collection("pesanan").where("uid","==",me.uid))).sort((a,b)=>b.waktu-a.waktu);
+const voucher=o=>Math.max(0,Math.floor((prof.selesai||0)/SETIAP)-o.filter(x=>x.voucher&&x.status!=="Batal").length);
+
+const views={
+async toko(){await load();m.innerHTML=`<input id="cari" type="search" placeholder="Cari produk" oninput="saring()">`+(produk.map(p=>`<div class="c p" data-n="${esc(p.nama.toLowerCase())}">${p.foto?`<img src="${esc(p.foto)}" alt="">`:""}<h3>${esc(p.nama)}</h3><p style="white-space:pre-line">${esc(p.ket)}</p><p>${rp(p.harga)}${p.stok!=null?" · stok "+p.stok:""}</p><button ${habis(p)?"disabled":""} onclick="add('${p.id}')">${habis(p)?"Stok habis":"Tambah ke keranjang"}</button></div>`).join("")||"Belum ada produk.")},
+
+async keranjang(){
+  await load();
+  const items=produk.filter(p=>cart[p.id]);
+  if(!items.length){m.textContent="Keranjang masih kosong.";return}
+  const v=me?voucher(await pesanan()):0;
+  m.innerHTML=`<div class="c">${items.map(p=>`<p>${esc(p.nama)} × ${cart[p.id]} = ${rp(p.harga*cart[p.id])} <button class="s" onclick="add('${p.id}',-1)">−</button> <button type="button" onclick="add('${p.id}')">+</button></p>`).join("")}</div>`+
+  (me?`<form class="c" onsubmit="pesan(event)">
+  <input id="nama" placeholder="Nama penerima" value="${esc(prof.nama)}" required>
+  <input id="hp" placeholder="Nomor HP" value="${esc(prof.hp)}" required>
+  <textarea id="alamat" placeholder="Alamat lengkap" required></textarea>
+  Ongkir<select id="zona" onchange="hitung()">${zona().map((z,i)=>`<option value="${i}">${esc(z[0])} (${rp(z[1])})</option>`).join("")}</select>
+  Pembayaran<select id="bayar" onchange="hitung()"><option>Transfer bank</option><option>QRIS</option><option>COD</option></select>
+  <p>${esc(toko.bayar)}</p>${toko.qris?`<img id="qr" src="${esc(toko.qris)}" alt="Kode QRIS" style="object-fit:contain;max-height:320px" hidden>`:""}
+  ${v?`<label><input type="checkbox" id="vc" onchange="hitung()" style="width:auto"> Pakai voucher ${DISKON}% (punya ${v})</label>`:""}
+  <h3 id="total"></h3><button>Pesan lewat WhatsApp</button></form>`
+  :`<button onclick="go('akun')">Masuk untuk memesan</button>`);
+  if(me)hitung();
+},
+
+async akun(){
+  if(!me){m.innerHTML=`<form class="c" onsubmit="masuk(event)"><h3>Masuk atau daftar</h3>
+  <input id="email" type="email" placeholder="Email" required><input id="pw" type="password" placeholder="Kata sandi (min. 6)" minlength="6" required>
+  <input id="rn" placeholder="Nama (untuk daftar)"><input id="rh" placeholder="Nomor HP (untuk daftar)">
+  <button value="in">Masuk</button> <button class="s" value="up">Buat akun</button> <button type="button" onclick="lupa()">Lupa kata sandi</button></form>`;return}
+  prof=(await db.doc("users/"+me.uid).get()).data()||{};
+  const o=await pesanan(), n=prof.selesai||0;
+  m.innerHTML=`<div class="c v"><h3>${esc(prof.nama||me.email)}</h3><p>ID Pelanggan: <b style="user-select:all">${idp(me.uid)}</b><br>Poin: ${n*10}<br>Voucher tersedia: ${voucher(o)}<br>${SETIAP-n%SETIAP} pesanan selesai lagi untuk voucher berikutnya.</p><button onclick="auth.signOut()">Keluar</button></div>`+
+  o.map(x=>`<div class="c"><b>${esc(x.status)}</b> · ${rp(x.total)} · ${new Date(x.waktu).toLocaleDateString("id-ID")}${x.resi?"<br>Resi: "+esc(x.resi):""}<br>${esc(x.rincian)}</div>`).join("");
+},
+
+async admin(){
+  if(!admin)return;await load();
+  const o=await pesanan(true), us=await list(db.collection("users"));
+  const cek=x=>{const it=x.items||[],z=zona().find(z=>z[0]===x.zona);let sub=0,ok=it.length>0&&!!z;
+    for(const i of it){const p=produk.find(p=>p.id===i.id);if(!p||!Number.isInteger(i.n)||i.n<1)ok=false;else sub+=p.harga*i.n}
+    if(x.voucher){const jatah=Math.floor((us.find(u=>u.id===x.uid)?.selesai||0)/SETIAP);if(o.filter(y=>y.uid===x.uid&&y.voucher&&y.status!=="Batal"&&y.waktu<=x.waktu).length>jatah)ok=false}
+    return ok&&x.total===sub-(x.voucher?Math.round(sub*DISKON/100):0)+ +z[1]};
+  m.innerHTML=`<h3>Proses pesanan</h3>`+(o.map(x=>`<div class="c"><b>${esc(x.nama)}</b> (${esc(x.hp)})<br>ID: ${idp(x.uid)}<br>${esc(x.rincian)}<br>${esc(x.alamat)}<br>${esc(x.zona)}, ${esc(x.bayar)}${x.voucher?", pakai voucher":""}<br><b>${rp(x.total)}</b>${x.status==="Baru"&&!cek(x)?"<br>⚠️ Periksa: total, voucher, atau produk tidak cocok":""}<br>${new Date(x.waktu).toLocaleString("id-ID")}<input placeholder="Nomor resi" value="${esc(x.resi)}" onchange="resi('${x.id}',this.value)">
+  <select onchange="status('${x.id}',this.value)">${["Baru","Dibayar","Diproses","Dikirim","Selesai","Batal"].map(s=>`<option${s===x.status?" selected":""}>${s}</option>`).join("")}</select></div>`).join("")||"<p>Belum ada pesanan.</p>")+
+  `<form class="c" onsubmit="baru(event)"><h3>Tambah / ubah produk</h3><input id="eid" type="hidden"><textarea id="pk" placeholder="Deskripsi"></textarea><input id="ps" type="number" min="0" placeholder="Stok (kosong = tidak dibatasi)"><input id="pn" placeholder="Nama produk" required><input id="ph" type="number" min="0" placeholder="Harga" required>Foto barang (opsional)<input id="pf" type="file" accept="image/*" onchange="lihat(this)"><img id="pv" alt="Pratinjau foto" hidden><button>Simpan produk</button></form>
+  <div class="c">${produk.map(p=>`<p>${esc(p.nama)} (stok: ${p.stok??"-"}) <button onclick="ubah('${p.id}')">Ubah</button> <button class="s" onclick="hapus('${p.id}')">Hapus</button></p>`).join("")}</div>
+  <form class="c" onsubmit="setting(event)"><h3>Ongkir dan pembayaran</h3>Satu wilayah per baris: nama=biaya<textarea id="so" rows="4">${esc(toko.ongkir)}</textarea>Info pembayaran<textarea id="sb">${esc(toko.bayar)}</textarea>Gambar QRIS<input id="qf" type="file" accept="image/*"><button>Simpan pengaturan</button></form>`;
+}};
+
+function add(id,n=1){const p=produk.find(x=>x.id===id);if(n>0&&p&&p.stok!=null&&(cart[id]||0)+n>p.stok)return alert("Stok tidak cukup");cart[id]=(cart[id]||0)+n;if(cart[id]<1)delete cart[id];simpan();pakaiCache=true;go(page)}
+function sum(){
+  const items=produk.filter(p=>cart[p.id]), sub=items.reduce((a,p)=>a+p.harga*cart[p.id],0);
+  const z=zona()[$("zona").value], v=!!$("vc")?.checked, diskon=v?Math.round(sub*DISKON/100):0;
+  return{rincian:items.map(p=>p.nama+" x"+cart[p.id]).join(", "),sub,diskon,voucher:v,zona:z[0],ongkir:+z[1],total:sub-diskon+ +z[1]};
+}
+function hitung(){if($("qr"))$("qr").hidden=$("bayar").value!=="QRIS";const s=sum();$("total").textContent="Total "+rp(s.total)+(s.diskon?" (hemat "+rp(s.diskon)+")":"")}
+async function pesan(e){
+  e.preventDefault();const b=e.submitter;b.disabled=true;
+  const d={...sum(),items:Object.entries(cart).map(([id,n])=>({id,n})),stokDipotong:false,uid:me.uid,nama:$("nama").value,hp:$("hp").value,alamat:$("alamat").value,bayar:$("bayar").value,status:"Baru",dihitung:false,waktu:Date.now()};
+  try{
+    const r=await db.collection("pesanan").add(d);cart={};simpan();
+    const t=`Halo sahabat digital26_, saya mau pesan.\nID Pelanggan: ${idp(me.uid)}\nNo: ${r.id.slice(0,6)}\n${d.rincian}\nSubtotal: ${rp(d.sub)}\nDiskon: ${rp(d.diskon)}\nOngkir (${d.zona}): ${rp(d.ongkir)}\nTotal: ${rp(d.total)}\nBayar: ${d.bayar}\nNama: ${d.nama} (${d.hp})\nAlamat: ${d.alamat}`;
+    location.href="https://wa.me/"+WA+"?text="+encodeURIComponent(t);
+    go("akun");
+  }catch(err){b.disabled=false;fail(err)}
+}
+async function masuk(e){
+  e.preventDefault();const em=$("email").value,pw=$("pw").value,nama=$("rn").value,hp=$("rh").value;
+  try{
+    baruMasuk=true;
+    if(e.submitter.value==="in")return await auth.signInWithEmailAndPassword(em,pw);
+    const c=await auth.createUserWithEmailAndPassword(em,pw);
+    prof={nama,hp,selesai:0};await db.doc("users/"+c.user.uid).set(prof);go("akun");
+  }catch(err){baruMasuk=false;fail(err)}
+}
+async function status(id,s){
+  try{await db.runTransaction(async t=>{
+    const ref=db.doc("pesanan/"+id),x=(await t.get(ref)).data(),done=s==="Selesai",potong=!["Baru","Batal"].includes(s);
+    const ubahStok=x.items&&potong!==!!x.stokDipotong, ps=[];
+    if(ubahStok)for(const i of x.items){const pr=db.doc("produk/"+i.id),d=(await t.get(pr)).data();
+      if(d&&d.stok!=null){const sisa=d.stok+(potong?-i.n:i.n);if(sisa<0)throw new Error("Stok "+d.nama+" tidak cukup");ps.push([pr,sisa])}}
+    ps.forEach(([pr,stok])=>t.update(pr,{stok}));
+    t.update(ref,{status:s,dihitung:done,stokDipotong:x.items?potong:false});
+    if(done!==x.dihitung)t.set(db.doc("users/"+x.uid),{selesai:firebase.firestore.FieldValue.increment(done?1:-1)},{merge:true});
+  });go("admin")}catch(e){fail(e);go("admin")}
+}
+async function baru(e){
+  e.preventDefault();const f=e.target,b=e.submitter,file=$("pf").files[0],id=$("eid").value;b.disabled=true;
+  try{
+    const d={nama:$("pn").value,harga:+$("ph").value,ket:$("pk").value,stok:$("ps").value===""?null:+$("ps").value};
+    if(file)d.foto=await kecilkan(file);
+    if(id)await db.doc("produk/"+id).update(d);else await db.collection("produk").add(d);
+    f.reset();$("eid").value="";go("admin");
+  }catch(x){b.disabled=false;fail(x)}
+}
+function ubah(id){const p=produk.find(x=>x.id===id);$("eid").value=id;$("pn").value=p.nama;$("ph").value=p.harga;$("pk").value=p.ket||"";$("ps").value=p.stok??"";$("pn").scrollIntoView({block:"center"})}
+function saring(){const q=($("cari")?.value||"").toLowerCase();m.querySelectorAll(".p").forEach(e=>e.hidden=!e.dataset.n.includes(q))}
+async function resi(id,v){try{await db.doc("pesanan/"+id).update({resi:v})}catch(x){fail(x)}}
+async function lupa(){const em=$("email").value;if(!em)return alert("Isi email dulu");try{await auth.sendPasswordResetEmail(em);alert("Jika email terdaftar, tautan atur ulang akan dikirim.")}catch(x){fail(x)}}
+async function hapus(id){if(confirm("Hapus produk ini?"))try{await db.doc("produk/"+id).delete();go("admin")}catch(x){fail(x)}}
+async function setting(e){e.preventDefault();try{const d={ongkir:$("so").value,bayar:$("sb").value},q=$("qf").files[0];if(q)d.qris=await kecilkan(q);await db.doc("toko/setting").set(d,{merge:true});alert("Tersimpan")}catch(x){fail(x)}}
+</script></body></html>
